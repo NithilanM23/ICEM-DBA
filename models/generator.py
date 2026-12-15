@@ -108,99 +108,73 @@ class ICEM_DBA_Net(nn.Module):
         inner_rank=32,
         d_key=16,
         use_checkpoint=True,
-        patch_size=4
+        patch_size=4,
+        enable_madlc=False,
+        madlc_stages=('dec1', 'refinement')
     ):
         super().__init__()
         self.dim = dim
         self.use_checkpoint = use_checkpoint
         self.patch_size = patch_size
+        self.enable_madlc = bool(enable_madlc)
+        active_madlc_stages = set(madlc_stages or []) if self.enable_madlc else set()
+
+        def make_stage(stage_dim, count, stage_name):
+            use_madlc = stage_name in active_madlc_stages
+            return nn.Sequential(*[
+                ICEM_DBATransformerBlock(
+                    dim=stage_dim, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
+                    LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank,
+                    d_key=d_key, enable_madlc=use_madlc
+                ) for _ in range(count)
+            ])
 
         # Patch Embedding
         self.patch_embed = OverlapPatchEmbed(in_c=inp_channels, embed_dim=dim, bias=bias, patch_size=patch_size)
 
         # ----------------- ENCODER HIERARCHY -----------------
         # Level 1: [B, dim, H, W]
-        self.encoder_level1 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[0])
-        ])
+        self.encoder_level1 = make_stage(dim, num_blocks[0], 'enc1')
 
         # Downsample Level 1 -> Level 2
         self.down1_2 = Downsample(dim)
         dim_l2 = int(dim * 2)
 
         # Level 2: [B, dim*2, H/2, W/2]
-        self.encoder_level2 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l2, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[1])
-        ])
+        self.encoder_level2 = make_stage(dim_l2, num_blocks[1], 'enc2')
 
         # Downsample Level 2 -> Level 3
         self.down2_3 = Downsample(dim_l2)
         dim_l3 = int(dim * 4)
 
         # Level 3: [B, dim*4, H/4, W/4]
-        self.encoder_level3 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l3, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[2])
-        ])
+        self.encoder_level3 = make_stage(dim_l3, num_blocks[2], 'enc3')
 
         # Downsample Level 3 -> Level 4 (Latent)
         self.down3_4 = Downsample(dim_l3)
         dim_l4 = int(dim * 8)
 
         # Latent Stage: [B, dim*8, H/8, W/8]
-        self.latent = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l4, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[3])
-        ])
+        self.latent = make_stage(dim_l4, num_blocks[3], 'latent')
 
         # ----------------- DECODER HIERARCHY -----------------
         # Upsample Level 4 -> Level 3
         self.up4_3 = Upsample(dim_l4)
         self.reduce_chan_level3 = nn.Conv2d(dim_l4, dim_l3, kernel_size=1, bias=bias)
-        self.decoder_level3 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l3, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[2])
-        ])
+        self.decoder_level3 = make_stage(dim_l3, num_blocks[2], 'dec3')
 
         # Upsample Level 3 -> Level 2
         self.up3_2 = Upsample(dim_l3)
         self.reduce_chan_level2 = nn.Conv2d(dim_l3, dim_l2, kernel_size=1, bias=bias)
-        self.decoder_level2 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l2, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[1])
-        ])
+        self.decoder_level2 = make_stage(dim_l2, num_blocks[1], 'dec2')
 
         # Upsample Level 2 -> Level 1
         self.up2_1 = Upsample(dim_l2)
         # Skip connection concatenates upsampled (dim) + enc1 (dim) = dim * 2
-        self.decoder_level1 = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l2, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_blocks[0])
-        ])
+        self.decoder_level1 = make_stage(dim_l2, num_blocks[0], 'dec1')
 
         # Refinement Stage
-        self.refinement = nn.Sequential(*[
-            ICEM_DBATransformerBlock(
-                dim=dim_l2, ffn_expansion_factor=ffn_expansion_factor, bias=bias,
-                LayerNorm_type=LayerNorm_type, d_state=d_state, inner_rank=inner_rank, d_key=d_key
-            ) for _ in range(num_refinement_blocks)
-        ])
+        self.refinement = make_stage(dim_l2, num_refinement_blocks, 'refinement')
 
         # Final RGB Output Projection (upsamples back to full resolution if patch_size > 1)
         if patch_size == 4:

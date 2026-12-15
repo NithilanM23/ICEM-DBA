@@ -1,0 +1,73 @@
+# =========================================================================
+# ICEM-DBA V3: Enhanced ICEM-DBA + MADLC (Mask-Adaptive Dynamic Local Convolution)
+# Fine-tuning configuration for CelebA-HQ (256x256) warm-started from V2 (29.13 dB)
+# =========================================================================
+
+# Mode & Hardware
+MODE: 1                               # 1: train, 2: test, 3: eval
+SEED: 10                              # Random seed
+GPU: [0]                              # Default GPU index (override with --gpu on server)
+PATH: ./checkpoints_celeba_madlc      # Dedicated V3+MADLC checkpoint directory
+RESULTS: ./results_celeba_madlc       # Dedicated V3+MADLC preview samples directory
+
+# Warm-Start Pretrained V2 Weights (loads into new checkpoints dir without altering ./checkpoints)
+PRETRAINED_GEN: "./checkpoints/icem_dba_gen_best.pth"
+PRETRAINED_DIS: "./checkpoints/icem_dba_dis_best.pth"
+
+# Dataset Paths (CelebA-HQ 256x256 - standard normal training masks)
+TRAIN_IMAGE_FLIST: "./data/train_celebahq.flist"
+TRAIN_MASK_FLIST: ""                  # Procedural irregular masks (same as V2)
+TEST_IMAGE_FLIST: "./data/val_celebahq.flist"
+TEST_MASK_FLIST: ""
+
+# Architecture Hyperparameters (Must match V2 checkpoint for warm-start!)
+INPUT_SIZE: 256
+DIM: 48
+NUM_BLOCKS: [4, 6, 6, 8]
+NUM_REFINEMENT_BLOCKS: 4
+D_STATE: 16
+INNER_RANK: 32
+D_KEY: 16
+FFN_EXPANSION_FACTOR: 2
+PATCH_SIZE: 4
+
+# V3 MADLC Enhancement (High-Resolution 64x64 Output Stages Only: dec1 + refinement = 8 blocks)
+ENABLE_MADLC: true
+MADLC_STAGES: ['dec1', 'refinement']
+
+# Ablation Variant Configuration
+ABLATION_VARIANT: V5
+ENABLE_MACG: true
+ENABLE_DIG_SM: true
+ENABLE_LC_VER: true
+ENABLE_DBA_T: true
+
+# Optimization & Fine-Tuning Schedule
+BATCH_SIZE: 32
+GRAD_ACCUM_STEPS: 1
+NUM_WORKERS: 0                        # 0: Docker /dev/shm safe
+USE_CHECKPOINT: true                  # Keeps activation VRAM low
+AMP: false                            # Full FP32 stability
+LR: 0.00005                           # Gentle 5e-5 fine-tuning LR preserves V2 global representations
+D2G_LR: 0.1
+BETA1: 0.9
+BETA2: 0.999
+LR_DECAY: 0.5
+MILESTONES: [30000, 60000, 90000]
+MAX_ITERS: 100000
+
+# Loss Function Weights (Same as V2)
+L1_LOSS_WEIGHT: 1.0
+STYLE_LOSS_WEIGHT: 250.0
+CONTENT_LOSS_WEIGHT: 0.1
+INPAINT_ADV_LOSS_WEIGHT: 0.01
+TV_LOSS_WEIGHT: 0.0
+BSD_LOSS_WEIGHT: 1.0
+GAN_LOSS: lsgan
+
+# Logging & Checkpointing
+SAVE_INTERVAL: 500
+SAMPLE_INTERVAL: 250
+LOG_INTERVAL: 5
+SAMPLE_SIZE: 4
+VERBOSE: 1

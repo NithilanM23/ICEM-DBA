@@ -46,6 +46,8 @@ def parse_args():
     parser.add_argument('--path', type=str, default=None, help='Override checkpoint directory (config PATH)')
     parser.add_argument('--results', type=str, default=None, help='Override results directory (config RESULTS)')
     parser.add_argument('--train_flist', type=str, default=None, help='Override training dataset path or .flist')
+    parser.add_argument('--pretrained_gen', type=str, default=None, help='Optional generator checkpoint for warm-start fine-tuning')
+    parser.add_argument('--pretrained_dis', type=str, default=None, help='Optional discriminator checkpoint for warm-start fine-tuning')
     return parser.parse_args()
 
 def main():
@@ -77,6 +79,10 @@ def main():
         config.RESULTS = args.results
     if args.train_flist is not None:
         config.TRAIN_IMAGE_FLIST = args.train_flist
+    if args.pretrained_gen is not None:
+        config.PRETRAINED_GEN = args.pretrained_gen
+    if args.pretrained_dis is not None:
+        config.PRETRAINED_DIS = args.pretrained_dis
 
     # Device selection
     if torch.cuda.is_available():

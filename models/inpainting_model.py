@@ -42,7 +42,9 @@ class ICEM_DBA_InpaintingModel(nn.Module):
             inner_rank=inner_rank,
             d_key=d_key,
             use_checkpoint=bool(getattr(config, 'USE_CHECKPOINT', True)),
-            patch_size=getattr(config, 'PATCH_SIZE', 4)
+            patch_size=getattr(config, 'PATCH_SIZE', 4),
+            enable_madlc=bool(getattr(config, 'ENABLE_MADLC', False)),
+            madlc_stages=getattr(config, 'MADLC_STAGES', ['dec1', 'refinement'])
         ).to(self.device)
 
         use_sigmoid = (getattr(config, 'GAN_LOSS', 'lsgan') != 'hinge')
@@ -286,9 +288,21 @@ class ICEM_DBA_InpaintingModel(nn.Module):
             # Fallback alignment for older checkpoints saved without scheduler state
             scheduler.last_epoch = self.iteration
 
+    @staticmethod
+    def _resolve_existing_path(primary_path, fallback_candidates):
+        if primary_path and os.path.exists(primary_path):
+            return primary_path
+        if primary_path:
+            for c in fallback_candidates:
+                if os.path.exists(c):
+                    return c
+        return None
+
     def load(self):
         """
         Loads pre-trained model weights, iteration counter, and optimizer/scheduler states if checkpoints exist.
+        Supports warm-starting new architecture branches (e.g., MADLC) from PRETRAINED_GEN / PRETRAINED_DIS
+        into a fresh checkpoint directory.
         """
         target_gen = self.generator.module if isinstance(self.generator, nn.DataParallel) else self.generator
         target_dis = self.discriminator.module if isinstance(self.discriminator, nn.DataParallel) else self.discriminator
@@ -306,12 +320,49 @@ class ICEM_DBA_InpaintingModel(nn.Module):
             )
             print(f"[Checkpoint] Resuming from iteration {self.iteration} (LR: {self.gen_optimizer.param_groups[0]['lr']:.2e})")
 
-        if os.path.exists(self.dis_weights_path):
-            print(f"[Checkpoint] Loading discriminator from {self.dis_weights_path}...")
-            data = torch.load(self.dis_weights_path, map_location=self.device)
-            dis_weights = data['discriminator']
-            dis_weights = {k.replace('module.', ''): v for k, v in dis_weights.items()}
-            target_dis.load_state_dict(dis_weights, strict=False)
-            self._restore_optim_and_scheduler(
-                data, 'dis_opt', 'dis_scheduler', self.dis_optimizer, self.dis_scheduler, 'discriminator'
-            )
+            if os.path.exists(self.dis_weights_path):
+                print(f"[Checkpoint] Loading discriminator from {self.dis_weights_path}...")
+                dis_data = torch.load(self.dis_weights_path, map_location=self.device)
+                dis_weights = dis_data['discriminator']
+                dis_weights = {k.replace('module.', ''): v for k, v in dis_weights.items()}
+                target_dis.load_state_dict(dis_weights, strict=False)
+                self._restore_optim_and_scheduler(
+                    dis_data, 'dis_opt', 'dis_scheduler', self.dis_optimizer, self.dis_scheduler, 'discriminator'
+                )
+            return
+
+        # Fresh checkpoint directory: check for warm-start PRETRAINED_GEN / PRETRAINED_DIS
+        pretrained_gen = getattr(self.config, 'PRETRAINED_GEN', '')
+        resolved_gen = self._resolve_existing_path(pretrained_gen, [
+            './checkpoints/icem_dba_gen_best.pth',
+            './icem_dba_gen_bestv2_19.pth',
+            './checkpoints/icem_dba_gen.pth',
+        ])
+        if resolved_gen:
+            print(f"[Warm-Start] Loading pretrained generator weights from: {resolved_gen}")
+            data = torch.load(resolved_gen, map_location=self.device)
+            gen_weights = data.get('generator', data)
+            gen_weights = {k.replace('module.', ''): v for k, v in gen_weights.items()}
+            incompat = target_gen.load_state_dict(gen_weights, strict=False)
+            src_psnr = data.get('psnr', None)
+            src_iter = data.get('iteration', 'N/A')
+            psnr_msg = f" (Source PSNR: {src_psnr:.2f} dB, Iter: {src_iter})" if isinstance(src_psnr, (int, float)) else ""
+            print(f"[Warm-Start] Matched V2 weights cleanly{psnr_msg}.")
+            print(f"             New initialized keys: {len(incompat.missing_keys)} | Unexpected keys: {len(incompat.unexpected_keys)}")
+            self.iteration = 0
+
+            pretrained_dis = getattr(self.config, 'PRETRAINED_DIS', '')
+            resolved_dis = self._resolve_existing_path(pretrained_dis, [
+                os.path.join(os.path.dirname(resolved_gen), 'icem_dba_dis_best.pth'),
+                os.path.join(os.path.dirname(resolved_gen), 'icem_dba_dis.pth'),
+                './checkpoints/icem_dba_dis_best.pth',
+                './checkpoints/icem_dba_dis.pth',
+            ])
+            if resolved_dis:
+                print(f"[Warm-Start] Loading pretrained discriminator weights from: {resolved_dis}")
+                dis_data = torch.load(resolved_dis, map_location=self.device)
+                dis_weights = dis_data.get('discriminator', dis_data)
+                dis_weights = {k.replace('module.', ''): v for k, v in dis_weights.items()}
+                target_dis.load_state_dict(dis_weights, strict=False)
+        elif pretrained_gen:
+            print(f"[Warm-Start] Warning: PRETRAINED_GEN '{pretrained_gen}' not found; training from scratch.")
