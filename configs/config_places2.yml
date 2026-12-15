@@ -11,12 +11,12 @@ GPU: [0]                              # Default GPU index (override with --gpu o
 PATH: ./checkpoints_places2           # Dedicated Places2 checkpoint directory
 RESULTS: ./results_places2            # Dedicated Places2 training samples & outputs
 
-# Dataset Paths (auto-populated by find_places2_dataset.py / prepare_places2_flist.py)
-DATASET_ROOT: ""                      # Discovered root directory of Places2 on GPU server
-TRAIN_IMAGE_FLIST: "./data/train_places2.flist"   # Fast pre-indexed training image list
-TRAIN_MASK_FLIST: ""                  # Leave empty for procedural irregular masks
-TEST_IMAGE_FLIST: "./data/val_places2.flist"      # Fast pre-indexed validation image list
-TEST_MASK_FLIST: ""                   # Leave empty for procedural irregular masks
+# Dataset Paths (Places2 256x256 on GPU server)
+DATASET_ROOT: "/datasets/places2"                 # Root directory of Places2 on GPU server
+TRAIN_IMAGE_FLIST: "/datasets/places2/data_256"   # Places2 256x256 training images directory
+TRAIN_MASK_FLIST: ""                              # Leave empty for procedural irregular masks
+TEST_IMAGE_FLIST: "/datasets/places2/val_256"     # Places2 256x256 validation images directory
+TEST_MASK_FLIST: ""                               # Leave empty for procedural irregular masks
 PRESERVE_ASPECT_CROP: true            # Resize shorter side -> RandomCrop(256) during training (no squashing)
 
 # Architecture Hyperparameters

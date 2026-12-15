@@ -37,12 +37,21 @@ class InpaintingDataset(Dataset):
         if isinstance(source, str):
             source = os.path.expanduser(source)
             if not os.path.exists(source):
-                # Try resolving relative to repository root
+                # Try resolving relative to repo root, user home (e.g. JupyterLab root), or parent workspace
                 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
                 clean_path = source.lstrip('.').lstrip('/\\')
-                candidate = os.path.join(repo_root, clean_path)
-                if os.path.exists(candidate):
-                    source = candidate
+                rel_from_root = source.lstrip('/\\')
+                candidates = [
+                    os.path.join(repo_root, clean_path),
+                    os.path.expanduser(os.path.join('~', rel_from_root)),
+                    os.path.join(os.path.dirname(repo_root), rel_from_root),
+                    os.path.join(os.path.dirname(os.path.dirname(repo_root)), rel_from_root),
+                ]
+                for candidate in candidates:
+                    if os.path.exists(candidate):
+                        print(f"[Dataset] Resolved '{source}' -> '{candidate}'", flush=True)
+                        source = candidate
+                        break
         if os.path.isfile(source):
             if source.endswith('.flist') or source.endswith('.txt'):
                 with open(source, 'r', encoding='utf-8') as f:
@@ -51,12 +60,20 @@ class InpaintingDataset(Dataset):
             else:
                 return [source]
         elif os.path.isdir(source):
+            print(f"[Dataset] Scanning directory '{source}'...", flush=True)
             files = []
-            for root, _, filenames in os.walk(source):
+            for root, dirs, filenames in os.walk(source):
+                dirs[:] = [d for d in dirs if not d.startswith('.')]
                 for fname in filenames:
+                    if fname.startswith('.'):
+                        continue
                     if os.path.splitext(fname)[1].lower() in VALID_IMAGE_EXTS:
                         files.append(os.path.join(root, fname))
-            return sorted(files)
+                        if len(files) % 250000 == 0:
+                            print(f"[Dataset] Indexed {len(files):,} images so far...", flush=True)
+            files.sort()
+            print(f"[Dataset] Found {len(files):,} images in '{source}'", flush=True)
+            return files
         return []
 
     def _resize_and_crop(self, img, mask=None):
