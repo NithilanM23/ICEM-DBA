@@ -11,6 +11,8 @@ DEFAULT_CONFIG = {
     'TRAIN_MASK_FLIST': '',
     'TEST_IMAGE_FLIST': './data/val_celebahq.flist',
     'TEST_MASK_FLIST': '',
+    'DATASET_ROOT': '',
+    'PRESERVE_ASPECT_CROP': False,
     'INPUT_SIZE': 256,
     'DIM': 48,
     'NUM_BLOCKS': [4, 6, 6, 8],

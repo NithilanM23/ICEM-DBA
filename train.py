@@ -43,6 +43,9 @@ def parse_args():
     parser.add_argument('--max_iters', type=int, default=None, help='Override max iterations')
     parser.add_argument('--input_size', type=int, default=None, help='Override image resolution (e.g. 256)')
     parser.add_argument('--gpu', type=str, default=None, help='CUDA visible devices (e.g. "0" or "0,1")')
+    parser.add_argument('--path', type=str, default=None, help='Override checkpoint directory (config PATH)')
+    parser.add_argument('--results', type=str, default=None, help='Override results directory (config RESULTS)')
+    parser.add_argument('--train_flist', type=str, default=None, help='Override training dataset path or .flist')
     return parser.parse_args()
 
 def main():
@@ -68,6 +71,12 @@ def main():
         config.MAX_ITERS = args.max_iters
     if args.input_size is not None:
         config.INPUT_SIZE = args.input_size
+    if args.path is not None:
+        config.PATH = args.path
+    if args.results is not None:
+        config.RESULTS = args.results
+    if args.train_flist is not None:
+        config.TRAIN_IMAGE_FLIST = args.train_flist
 
     # Device selection
     if torch.cuda.is_available():
@@ -109,12 +118,14 @@ def main():
     create_dir(results_dir)
 
     # Dataset & DataLoader
+    crop_resize = bool(getattr(config, 'PRESERVE_ASPECT_CROP', False))
     train_dataset = InpaintingDataset(
         img_source=getattr(config, 'TRAIN_IMAGE_FLIST', None),
         mask_source=getattr(config, 'TRAIN_MASK_FLIST', None),
         input_size=config.INPUT_SIZE,
         augment=True,
-        training=True
+        training=True,
+        crop_resize=crop_resize
     )
 
     batch_size = config.BATCH_SIZE
@@ -197,11 +208,15 @@ def main():
     last_sample_iter = -1
     last_save_iter = -1
     best_psnr = -1.0
+    ema_psnr = None
+    ema_alpha = 0.05
     best_gen_path = os.path.join(checkpoint_dir, 'icem_dba_gen_best.pth')
     if os.path.exists(best_gen_path):
         try:
             ckpt_best = torch.load(best_gen_path, map_location='cpu')
             best_psnr = float(ckpt_best.get('psnr', -1.0))
+            if best_psnr > 0:
+                ema_psnr = best_psnr
             print(f"[Checkpoint] Found existing best model checkpoint with PSNR: {best_psnr:.2f}dB")
         except Exception:
             pass
@@ -243,6 +258,7 @@ def main():
                 with torch.no_grad():
                     merged = (outputs_img * masks) + (images * (1.0 - masks))
                     current_psnr = psnr_metric(postprocess(images), postprocess(merged)).item()
+                ema_psnr = current_psnr if ema_psnr is None else (1.0 - ema_alpha) * ema_psnr + ema_alpha * current_psnr
 
                 steps_elapsed = step - last_log_step if last_log_step > 0 else 1
                 elapsed = time.time() - last_log_time
@@ -270,9 +286,9 @@ def main():
                 bsd_val = [v for k, v in logs if k == 'bsd']
                 bsd_str = f"{bsd_val[0]:.4f}" if bsd_val else "N/A"
 
-                # Check and save best model snapshot based on PSNR
-                if current_psnr > best_psnr and iteration > 50:
-                    best_psnr = current_psnr
+                # Check and save best model snapshot based on smoothed EMA PSNR (prevents single-batch spikes)
+                if ema_psnr > best_psnr and iteration > 100:
+                    best_psnr = ema_psnr
                     model.save_best(best_psnr)
 
                 best_str = f"{best_psnr:5.2f}dB" if best_psnr > 0 else "N/A"
@@ -283,7 +299,7 @@ def main():
                       f"dLoss: {dis_loss.item():.4f} | "
                       f"l1: {gen_l1.item():.4f} | "
                       f"bsd: {bsd_str} | "
-                      f"psnr: {current_psnr:5.2f}dB (Best: {best_str}) | "
+                      f"psnr: {current_psnr:5.2f}dB (EMA: {ema_psnr:5.2f}dB | Best: {best_str}) | "
                       f"{speed:.3f}s/it | "
                       f"ETA: {eta_str} (Total: {total_eta_str})", flush=True)
 

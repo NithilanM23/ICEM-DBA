@@ -223,12 +223,14 @@ class ICEM_DBA_InpaintingModel(nn.Module):
         torch.save({
             'iteration': self.iteration,
             'generator': gen_state,
-            'gen_opt': self.gen_optimizer.state_dict()
+            'gen_opt': self.gen_optimizer.state_dict(),
+            'gen_scheduler': self.gen_scheduler.state_dict()
         }, self.gen_weights_path)
 
         torch.save({
             'discriminator': dis_state,
-            'dis_opt': self.dis_optimizer.state_dict()
+            'dis_opt': self.dis_optimizer.state_dict(),
+            'dis_scheduler': self.dis_scheduler.state_dict()
         }, self.dis_weights_path)
 
         # Milestone snapshot every 5,000 iterations
@@ -267,9 +269,26 @@ class ICEM_DBA_InpaintingModel(nn.Module):
         }, best_dis_path)
         print(f"  >>> [Best Model] New highest PSNR: {psnr:.2f}dB! Saved {best_gen_path}", flush=True)
 
+    def _restore_optim_and_scheduler(self, data, opt_key, sched_key, optimizer, scheduler, name):
+        """Restores optimizer and LR scheduler states cleanly during training resume."""
+        if opt_key in data:
+            try:
+                optimizer.load_state_dict(data[opt_key])
+            except Exception as e:
+                print(f"[Checkpoint] Warning: could not restore {name} optimizer state ({e})")
+
+        if sched_key in data:
+            try:
+                scheduler.load_state_dict(data[sched_key])
+            except Exception as e:
+                print(f"[Checkpoint] Warning: could not restore {name} scheduler state ({e})")
+        elif self.iteration > 0:
+            # Fallback alignment for older checkpoints saved without scheduler state
+            scheduler.last_epoch = self.iteration
+
     def load(self):
         """
-        Loads pre-trained model weights if checkpoint files exist.
+        Loads pre-trained model weights, iteration counter, and optimizer/scheduler states if checkpoints exist.
         """
         target_gen = self.generator.module if isinstance(self.generator, nn.DataParallel) else self.generator
         target_dis = self.discriminator.module if isinstance(self.discriminator, nn.DataParallel) else self.discriminator
@@ -281,8 +300,11 @@ class ICEM_DBA_InpaintingModel(nn.Module):
             # Strip 'module.' prefix if present from previous DataParallel saves
             gen_weights = {k.replace('module.', ''): v for k, v in gen_weights.items()}
             target_gen.load_state_dict(gen_weights, strict=False)
-            self.iteration = data.get('iteration', 0)
-            print(f"[Checkpoint] Resuming from iteration {self.iteration}")
+            self.iteration = int(data.get('iteration', 0))
+            self._restore_optim_and_scheduler(
+                data, 'gen_opt', 'gen_scheduler', self.gen_optimizer, self.gen_scheduler, 'generator'
+            )
+            print(f"[Checkpoint] Resuming from iteration {self.iteration} (LR: {self.gen_optimizer.param_groups[0]['lr']:.2e})")
 
         if os.path.exists(self.dis_weights_path):
             print(f"[Checkpoint] Loading discriminator from {self.dis_weights_path}...")
@@ -290,3 +312,6 @@ class ICEM_DBA_InpaintingModel(nn.Module):
             dis_weights = data['discriminator']
             dis_weights = {k.replace('module.', ''): v for k, v in dis_weights.items()}
             target_dis.load_state_dict(dis_weights, strict=False)
+            self._restore_optim_and_scheduler(
+                data, 'dis_opt', 'dis_scheduler', self.dis_optimizer, self.dis_scheduler, 'discriminator'
+            )

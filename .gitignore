@@ -15,12 +15,16 @@ env/
 venv/
 ENV/
 
-# Model checkpoints / logs / large weights
+# Model checkpoints / logs / large weights (including raw checkpoints without extension)
 checkpoints/
+checkpoints_*/
 logs/
 *.pth
 *.pt
 *.ckpt
+icem_dba_gen_best_v2
+icem_dba_gen_bestv2_19.pth
+icem_dba_gen_best_28Latest1.pth
 
 # IDE and OS files
 .idea/
@@ -30,31 +34,25 @@ logs/
 .DS_Store
 Thumbs.db
 
-build_capstone_review3_ppt.py
-
+# Results, Presentation, and Figures
 results/
-
+results_*/
 figures/
-
-data/celeba_test
-data/pconv_masks
-
 Review_3_Presentation.pptx
-
-POSTPROCESSED_EVALUATION_REPORT.md
-MULTI_CATEGORY_POSTPROCESSED_REPORT.md
-SOTA_COMPARISON_REPORT.md
-INDEPENDENT_VERIFICATION_PROTOCOL.md
-
-run_all_mask_brackets.py
-
-evaluate_2k_full_metrics.py
-
-evaluate_2k_large_masks.py
-
-evaluate_2k_postprocessed_metrics.py
-
+build_capstone_review3_ppt.py
 generate_cvpr_diagram.py
-
 generate_sample_style_architecture.py
 
+# Benchmark datasets / caches / generated flists
+data/celeba_test
+data/pconv_masks
+data/*.flist
+
+# Inference and Evaluation scripts (organized under inference/)
+inference/
+evaluate_*.py
+run_all_mask_brackets.py
+
+# Evaluation and Analysis Markdown Reports (preserve repository README.md)
+*.md
+!README.md

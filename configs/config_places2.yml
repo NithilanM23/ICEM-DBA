@@ -1,0 +1,68 @@
+# =========================================================================
+# ICEM-DBA: Instance-Conditioned Exemplar Memory with Directional Boundary Affinity
+# Configuration file for Places2 / Places365 (256x256) Inpainting
+# Uses dedicated checkpoint and results directories isolated from CelebA-HQ.
+# =========================================================================
+
+# Mode & Hardware
+MODE: 1                               # 1: train, 2: test, 3: eval
+SEED: 10                              # Random seed
+GPU: [0]                              # Default GPU index (override with --gpu on server if needed)
+PATH: ./checkpoints_places2           # Dedicated Places2 checkpoint directory
+RESULTS: ./results_places2            # Dedicated Places2 training samples & outputs
+
+# Dataset Paths (auto-populated by find_places2_dataset.py / prepare_places2_flist.py)
+DATASET_ROOT: ""                      # Discovered root directory of Places2 on GPU server
+TRAIN_IMAGE_FLIST: "./data/train_places2.flist"   # Fast pre-indexed training image list
+TRAIN_MASK_FLIST: ""                  # Leave empty for procedural irregular masks
+TEST_IMAGE_FLIST: "./data/val_places2.flist"      # Fast pre-indexed validation image list
+TEST_MASK_FLIST: ""                   # Leave empty for procedural irregular masks
+PRESERVE_ASPECT_CROP: true            # Resize shorter side -> RandomCrop(256) during training (no squashing)
+
+# Architecture Hyperparameters
+INPUT_SIZE: 256                       # Training crop resolution (256x256)
+DIM: 48                               # Base feature dimension (level 1)
+NUM_BLOCKS: [4, 6, 6, 8]              # Blocks per encoder level and latent stage
+NUM_REFINEMENT_BLOCKS: 4              # Blocks in final refinement stage
+D_STATE: 16                           # SSM recurrent hidden state dimension
+INNER_RANK: 32                        # DIG-SM prompt dictionary rank (r)
+D_KEY: 16                             # LC-VER kernel key projection dimension (d_key)
+FFN_EXPANSION_FACTOR: 2               # SEFN Feed-Forward expansion ratio
+PATCH_SIZE: 4                         # Vision Mamba Patch embedding size (256x256 -> 64x64 tokens)
+
+# Ablation Variant Configuration
+ABLATION_VARIANT: V5
+ENABLE_MACG: true                     # Mask-Aware Confidence Guidance pathfinder
+ENABLE_DIG_SM: true                   # Dynamic Instance-Grounded Semantic Modulation
+ENABLE_LC_VER: true                   # Linear-Complexity Visible Exemplar Readout
+ENABLE_DBA_T: true                    # Directional Boundary Affinity Transition
+
+# Optimization & Training (Scaled for ~1.8M Places2 images)
+BATCH_SIZE: 32                        # Adjust based on GPU VRAM (32 for 48GB A6000/A40, 8-16 for smaller GPUs)
+GRAD_ACCUM_STEPS: 1                   # Gradient accumulation steps
+NUM_WORKERS: 0                        # 0: Docker /dev/shm safe (increase to 4-8 if server allows shared memory)
+USE_CHECKPOINT: true                  # Activation checkpointing to keep VRAM low
+AMP: false                            # Full FP32 stability (prevents Mamba scan NaN / overflow)
+LR: 0.0001                            # Generator learning rate
+D2G_LR: 0.1                           # Discriminator/Generator learning rate ratio
+BETA1: 0.9                            # Adam optimizer beta1
+BETA2: 0.999                          # Adam optimizer beta2
+LR_DECAY: 0.5                         # Multi-step LR decay factor
+MILESTONES: [150000, 250000, 350000]  # LR decay steps calibrated for Places2 scale
+MAX_ITERS: 400000                     # ~7.1 epochs across 1.8M images at batch size 32
+
+# Loss Function Weights
+L1_LOSS_WEIGHT: 1.0                   # L1 reconstruction loss weight (normalized by mask area)
+STYLE_LOSS_WEIGHT: 250.0              # Gram matrix style loss weight
+CONTENT_LOSS_WEIGHT: 0.1              # VGG perceptual feature loss weight
+INPAINT_ADV_LOSS_WEIGHT: 0.01         # Adversarial loss weight
+TV_LOSS_WEIGHT: 0.0                   # Total variation regularization weight
+BSD_LOSS_WEIGHT: 1.0                  # Boundary Seam Discrepancy loss weight
+GAN_LOSS: lsgan                       # Adversarial loss type: lsgan | hinge | nsgan
+
+# Logging & Checkpointing
+SAVE_INTERVAL: 1000                   # Save latest checkpoint (icem_dba_gen.pth) every 1,000 steps
+SAMPLE_INTERVAL: 500                  # Save visual preview grids to RESULTS/train_samples every 500 steps
+LOG_INTERVAL: 10                      # Print training progress & update CSV every 10 steps
+SAMPLE_SIZE: 4                        # Number of images per preview grid
+VERBOSE: 1
