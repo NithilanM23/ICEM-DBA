@@ -1,4 +1,5 @@
 import os
+import glob
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -290,11 +291,18 @@ class ICEM_DBA_InpaintingModel(nn.Module):
 
     @staticmethod
     def _resolve_existing_path(primary_path, fallback_candidates):
-        if primary_path and os.path.exists(primary_path):
+        if primary_path and os.path.isfile(primary_path):
             return primary_path
         if primary_path:
             for c in fallback_candidates:
-                if os.path.exists(c):
+                if '*' in c or '?' in c:
+                    matches = sorted(
+                        m for m in glob.glob(c)
+                        if os.path.isfile(m) and '28Latest' not in os.path.basename(m)
+                    )
+                    if matches:
+                        return matches[0]
+                elif os.path.isfile(c):
                     return c
         return None
 
@@ -334,6 +342,10 @@ class ICEM_DBA_InpaintingModel(nn.Module):
         # Fresh checkpoint directory: check for warm-start PRETRAINED_GEN / PRETRAINED_DIS
         pretrained_gen = getattr(self.config, 'PRETRAINED_GEN', '')
         resolved_gen = self._resolve_existing_path(pretrained_gen, [
+            './results/icem_dba_gen_best.pth',
+            './results/icem_dba_gen_bestv2_19.pth',
+            './results/icem_dba_gen_best_v2',
+            './results/icem_dba_gen_be*',
             './checkpoints/icem_dba_gen_best.pth',
             './icem_dba_gen_bestv2_19.pth',
             './checkpoints/icem_dba_gen.pth',

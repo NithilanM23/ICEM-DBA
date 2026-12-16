@@ -10,8 +10,8 @@ GPU: [0]                              # Default GPU index (override with --gpu o
 PATH: ./checkpoints_celeba_madlc      # Dedicated V3+MADLC checkpoint directory
 RESULTS: ./results_celeba_madlc       # Dedicated V3+MADLC preview samples directory
 
-# Warm-Start Pretrained V2 Weights (loads into new checkpoints dir without altering ./checkpoints)
-PRETRAINED_GEN: "./checkpoints/icem_dba_gen_best.pth"
+# Warm-Start Pretrained V2 Weights (loads into new checkpoints dir without altering ./checkpoints or ./results)
+PRETRAINED_GEN: "./results/icem_dba_gen_best.pth"
 PRETRAINED_DIS: "./checkpoints/icem_dba_dis_best.pth"
 
 # Dataset Paths (CelebA-HQ 256x256 - standard normal training masks)
